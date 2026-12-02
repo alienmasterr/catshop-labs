@@ -1,2 +1,2 @@
-cache
-чому не раниться то
+cache cold run
+cache warm run
