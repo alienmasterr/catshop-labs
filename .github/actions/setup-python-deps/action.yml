@@ -13,5 +13,5 @@ runs:
         key: pip-${{ runner.os }}-${{ hashFiles('lab-03/requirements-dev.txt', 'requirements.txt') }}
         restore-keys: |
           pip-${{ runner.os }}-
-    - run: pip install -r lab-03/requirements-dev.txt
+    - run: pip install -r lab-03/requirements.txt -r lab-03/requirements-dev.txt
       shell: bash
