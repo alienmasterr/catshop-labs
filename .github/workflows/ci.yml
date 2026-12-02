@@ -2,6 +2,9 @@ name: ci
 on: { push: { branches: [main, lab-03] }, pull_request: {} }
 jobs:
   build-and-test:
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/_build-and-test.yml
     with: { python-version: "3.12", push-image: true }
   report:
