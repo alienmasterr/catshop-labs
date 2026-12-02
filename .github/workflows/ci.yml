@@ -12,3 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo "digest=${{ needs.build-and-test.outputs.image-digest }}"
+  qa:
+    needs: build-and-test
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image-digest: ${{ needs.build-and-test.outputs.image-digest }}
