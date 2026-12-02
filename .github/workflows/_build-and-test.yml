@@ -41,5 +41,5 @@ jobs:
           file: lab-03/Dockerfile
           push: ${{ inputs.push-image }}
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=catshop
+          cache-to: type=gha,mode=max,scope=catshop
