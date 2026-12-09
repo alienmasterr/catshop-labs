@@ -85,6 +85,7 @@ resource "docker_container" "web" {
 # ---------- proxy: the only container with ports ----------
 resource "docker_container" "proxy" {
   name  = "lab04-proxy"
+  
   image = docker_image.nginx.image_id
 
   networks_advanced {
