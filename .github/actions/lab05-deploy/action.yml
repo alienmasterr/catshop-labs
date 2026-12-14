@@ -84,12 +84,12 @@ runs:
 
     - name: terraform init
       shell: bash
-      working-directory: lab-04/terraform
+      working-directory: lab-05/terraform
       run: terraform init -no-color && terraform validate -no-color
 
     - name: terraform plan
       shell: bash
-      working-directory: lab-04/terraform
+      working-directory: lab-05/terraform
       env:
         ENV_NAME: ${{ inputs.env_name }}
       run: |
@@ -100,7 +100,7 @@ runs:
 
     - name: terraform apply
       shell: bash
-      working-directory: lab-04/terraform
+      working-directory: lab-05/terraform
       run: terraform apply -no-color -auto-approve tfplan
 
     - id: probe
