@@ -1,0 +1,138 @@
+name: "lab 5 · deploy one environment"
+description: >-
+  Deploys ONE environment of the lab-5 stack from an image digest. Nothing is
+  built and nothing is pulled by tag here: the digest comes from the resolve job.
+
+inputs:
+  env_name:     { description: "dev, qa or prod", required: true }
+  image:        { description: "image reference by digest", required: true }
+  app_env:      { description: "this environment's APP_ENV (a GitHub variable)", required: true }
+  db_name:      { description: "this environment's DB_NAME (a GitHub variable)", required: true }
+  app_secret:   { description: "this environment's APP_SECRET (a GitHub secret)", required: true }
+  retire_lab04: { description: "remove the lab-4 stack first (frees the published port)", default: "false" }
+  signer:       { description: "course signer", default: "https://grizik.tech" }
+
+outputs:
+  url:
+    description: "where this environment answers"
+    value: ${{ steps.probe.outputs.url }}
+  config_hash:
+    description: "config_hash from /ready"
+    value: ${{ steps.probe.outputs.config_hash }}
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "1.9.8"
+        terraform_wrapper: false
+
+    - id: cert
+      uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+      with:
+        signer: ${{ inputs.signer }}
+
+    - id: state
+      shell: bash
+      env:
+        BASE: ${{ inputs.signer }}
+        LOGIN: ${{ steps.cert.outputs.login }}
+      run: |
+        set -euo pipefail
+        tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=catshop-tfstate" | jq -r .value)
+        [ -n "$tok" ] && [ "$tok" != null ] || { echo "::error::no OIDC token (id-token: write?)"; exit 1; }
+        echo "::add-mask::$tok"
+        {
+          echo "TF_HTTP_USERNAME=oidc"
+          echo "TF_HTTP_PASSWORD=$tok"
+          echo "TF_IN_AUTOMATION=1"
+          echo "TF_INPUT=0"
+          echo "TF_CLI_ARGS_plan=-parallelism=4"
+          echo "TF_CLI_ARGS_apply=-parallelism=4"
+        } >> "$GITHUB_ENV"
+        echo "state: $BASE/tfstate/$LOGIN/lab-05" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: retire the lab 4 stack (one-time, frees the published port)
+      if: inputs.retire_lab04 == 'true'
+      shell: bash
+      run: |
+        set -uo pipefail
+        ids=$(docker ps -aq --filter "name=^lab04-" || true)
+        if [ -n "$ids" ]; then docker rm -f $ids; fi
+        docker network rm lab04 2>/dev/null || true
+        docker volume rm lab04-pgdata 2>/dev/null || true
+        echo "lab 4 containers removed (if there were any)"
+
+    - name: describe this environment to Terraform
+      shell: bash
+      env:
+        ENV_NAME: ${{ inputs.env_name }}
+        APP_ENV: ${{ inputs.app_env }}
+        DB_NAME: ${{ inputs.db_name }}
+        APP_SECRET: ${{ inputs.app_secret }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        settings=$(jq -nc --arg k "$ENV_NAME" --arg a "$APP_ENV" --arg d "$DB_NAME" --arg s "$APP_SECRET" \
+          '{($k): {app_env: $a, db_name: $d, app_secret: $s}}')
+        {
+          echo "TF_VAR_env_settings=$settings"
+          echo "TF_VAR_image=$IMAGE"
+        } >> "$GITHUB_ENV"
+
+    - name: terraform init
+      shell: bash
+      working-directory: lab-05/terraform
+      run: terraform init -no-color && terraform validate -no-color
+
+    # Only this environment's container (plus the shared db and proxy) is touched.
+    # The other two environments' secrets do not exist in this job, so their
+    # containers must not be planned for change here.
+    - name: terraform plan
+      shell: bash
+      working-directory: lab-05/terraform
+      env:
+        ENV_NAME: ${{ inputs.env_name }}
+      run: |
+        terraform plan -no-color -out tfplan \
+          -target=docker_container.db \
+          -target=docker_container.proxy \
+          -target="docker_container.app[\"$ENV_NAME\"]"
+
+    - name: terraform apply
+      shell: bash
+      working-directory: lab-05/terraform
+      run: terraform apply -no-color -auto-approve tfplan
+
+    - id: probe
+      name: check this environment answers, and read its config hash
+      shell: bash
+      env:
+        ENV_NAME: ${{ inputs.env_name }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        base="${TF_VAR_public_url%/}/${ENV_NAME}"
+        : > /tmp/ready.json
+        code=000
+        for _ in $(seq 1 30); do
+          code=$(curl -sS -o /tmp/ready.json -w '%{http_code}' "$base/ready" || true)
+          [ "$code" = 200 ] && break
+          sleep 2
+        done
+        cat /tmp/ready.json; echo
+        if [ "$code" != 200 ]; then
+          echo "::error title=${ENV_NAME} did not answer::$base/ready returned $code after 60 seconds"
+          exit 1
+        fi
+        hash=$(jq -r .config_hash /tmp/ready.json)
+        echo "url=$base/" >> "$GITHUB_OUTPUT"
+        echo "config_hash=$hash" >> "$GITHUB_OUTPUT"
+        {
+          echo "### $ENV_NAME"
+          echo "- url: $base/"
+          echo "- image: \`$IMAGE\`"
+          echo "- config_hash: \`$hash\`"
+        } >> "$GITHUB_STEP_SUMMARY"
