@@ -84,15 +84,12 @@ runs:
 
     - name: terraform init
       shell: bash
-      working-directory: lab-05/terraform
+      working-directory: lab-04/terraform
       run: terraform init -no-color && terraform validate -no-color
 
-    # Only this environment's container (plus the shared db and proxy) is touched.
-    # The other two environments' secrets do not exist in this job, so their
-    # containers must not be planned for change here.
     - name: terraform plan
       shell: bash
-      working-directory: lab-05/terraform
+      working-directory: lab-04/terraform
       env:
         ENV_NAME: ${{ inputs.env_name }}
       run: |
@@ -103,7 +100,7 @@ runs:
 
     - name: terraform apply
       shell: bash
-      working-directory: lab-05/terraform
+      working-directory: lab-04/terraform
       run: terraform apply -no-color -auto-approve tfplan
 
     - id: probe
