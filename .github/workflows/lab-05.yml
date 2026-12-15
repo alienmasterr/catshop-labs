@@ -40,12 +40,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Get deployment certificate
-        id: cert
-        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
-        with:
-          signer: https://grizik.tech
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -79,64 +73,6 @@ jobs:
     if: github.event_name == 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
-    environment: integration
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Get deployment certificate
-        id: cert
-        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
-        with:
-          signer: https://grizik.tech
-
-      - name: Plan integration
-        uses: ./.github/actions/lab05-deploy
-        with:
-          env_name: integration
-          mode: plan
-          state_name: lab-05-integration
-          image: ${{ needs.build.outputs.image }}
-          db_password: ${{ secrets.DB_PASSWORD }}
-          app_secret: ${{ secrets.APP_SECRET }}
-          cat_greeting: ${{ vars.CAT_GREETING }}
-          docker_host: ${{ vars.DOCKER_HOST }}
-
-  deploy-edge:
-    name: Deploy edge
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-24.04
-    environment:
-      name: edge
-      url: ${{ steps.deploy.outputs.url }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Get deployment certificate
-        id: cert
-        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
-        with:
-          signer: https://grizik.tech
-
-      - name: Deploy edge
-        id: deploy
-        uses: ./.github/actions/lab05-deploy
-        with:
-          env_name: edge
-          mode: apply
-          state_name: lab-05-edge
-          docker_host: ${{ vars.DOCKER_HOST }}
-          retire_lab04: ${{ inputs.retire_lab04 || false }}
-
-  deploy-integration:
-    name: Deploy integration
-    if: github.event_name != 'pull_request'
-    needs: [build, deploy-edge]
-    runs-on: ubuntu-24.04
     environment:
       name: integration
       url: https://grizik.tech/${{ github.actor }}/integration/
@@ -151,27 +87,30 @@ jobs:
         with:
           signer: https://grizik.tech
 
-      - name: Deploy integration
-        id: deploy
+      - name: Get Terraform state credentials
+        id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+
+      - name: Plan integration
         uses: ./.github/actions/lab05-deploy
         with:
           env_name: integration
-          mode: apply
-          state_name: lab-05-integration
+          mode: plan
           image: ${{ needs.build.outputs.image }}
           db_password: ${{ secrets.DB_PASSWORD }}
           app_secret: ${{ secrets.APP_SECRET }}
           cat_greeting: ${{ vars.CAT_GREETING }}
-          docker_host: ${{ vars.DOCKER_HOST }}
+          backend_address: ${{ steps.state.outputs.address }}
+          backend_lock_address: ${{ steps.state.outputs.lock_address }}
 
-  deploy-prod:
-    name: Deploy production
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, deploy-integration]
+  deploy-edge:
+    name: Deploy edge
+    if: github.event_name != 'pull_request'
+    needs: build
     runs-on: ubuntu-24.04
-    environment:
-      name: prod
-      url: https://grizik.tech/${{ github.actor }}/prod/
 
     steps:
       - name: Checkout
@@ -183,15 +122,97 @@ jobs:
         with:
           signer: https://grizik.tech
 
+      - name: Get Terraform state credentials
+        id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+
+      - name: Deploy edge
+        id: deploy
+        uses: ./.github/actions/lab05-deploy
+        with:
+          env_name: edge
+          mode: apply
+          backend_address: ${{ steps.state.outputs.address }}
+          backend_lock_address: ${{ steps.state.outputs.lock_address }}
+          retire_lab04: ${{ inputs.retire_lab04 || false }}
+
+  deploy-integration:
+    name: Deploy integration
+    if: github.event_name != 'pull_request'
+    needs: [build, deploy-edge]
+    runs-on: ubuntu-24.04
+    environment:
+      name: integration
+      url: https://grizik.tech/${{ steps.cert.outputs.login }}/integration/
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get deployment certificate
+        id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - name: Get Terraform state credentials
+        id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+
+      - name: Deploy integration
+        id: deploy
+        uses: ./.github/actions/lab05-deploy
+        with:
+          env_name: integration
+          mode: apply
+          image: ${{ needs.build.outputs.image }}
+          db_password: ${{ secrets.DB_PASSWORD }}
+          app_secret: ${{ secrets.APP_SECRET }}
+          cat_greeting: ${{ vars.CAT_GREETING }}
+          backend_address: ${{ steps.state.outputs.address }}
+          backend_lock_address: ${{ steps.state.outputs.lock_address }}
+
+  deploy-prod:
+    name: Deploy production
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: [build, deploy-integration]
+    runs-on: ubuntu-24.04
+    environment:
+      name: prod
+      url: https://grizik.tech/${{ steps.cert.outputs.login }}/prod/
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get deployment certificate
+        id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - name: Get Terraform state credentials
+        id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-prod
+
       - name: Deploy production
         id: deploy
         uses: ./.github/actions/lab05-deploy
         with:
           env_name: prod
           mode: apply
-          state_name: lab-05-prod
           image: ${{ needs.build.outputs.image }}
           db_password: ${{ secrets.DB_PASSWORD }}
           app_secret: ${{ secrets.APP_SECRET }}
           cat_greeting: ${{ vars.CAT_GREETING }}
-          docker_host: ${{ vars.DOCKER_HOST }}
+          backend_address: ${{ steps.state.outputs.address }}
+          backend_lock_address: ${{ steps.state.outputs.lock_address }}
