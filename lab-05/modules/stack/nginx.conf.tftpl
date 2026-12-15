@@ -1,5 +1,7 @@
 upstream app {
-    ${join("\n    ", [for name in app_names : "server ${name}:8080;"])}
+%{ for name in app_names ~}
+    server ${name}:8080;
+%{ endfor ~}
 }
 
 server {
