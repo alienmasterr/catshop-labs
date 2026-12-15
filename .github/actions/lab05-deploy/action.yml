@@ -39,6 +39,15 @@ inputs:
     description: "Course signer"
     default: "https://grizik.tech"
 
+  mode:
+    description: "plan or apply"
+    required: false
+    default: "apply"
+
+  state_name:
+    description: "Independent remote Terraform state name"
+    required: true
+
 outputs:
   url:
     description: "Deployment URL"
@@ -64,6 +73,7 @@ runs:
       env:
         BASE: ${{ inputs.signer }}
         LOGIN: ${{ steps.cert.outputs.login }}
+        STATE_NAME: ${{ inputs.state_name }}
       run: |
         set -euo pipefail
 
@@ -79,6 +89,8 @@ runs:
 
         echo "::add-mask::$tok"
 
+        STATE_ADDRESS="$BASE/tfstate/$LOGIN/$STATE_NAME"
+
         {
           echo "TF_HTTP_USERNAME=oidc"
           echo "TF_HTTP_PASSWORD=$tok"
@@ -86,9 +98,10 @@ runs:
           echo "TF_INPUT=0"
           echo "TF_CLI_ARGS_plan=-parallelism=4"
           echo "TF_CLI_ARGS_apply=-parallelism=4"
+          echo "TF_VAR_public_url=$BASE/$LOGIN"
         } >> "$GITHUB_ENV"
 
-        echo "State identity: $BASE/tfstate/$LOGIN"
+        echo "State address: $STATE_ADDRESS"
 
     - name: Retire Lab 4 stack
       if: inputs.retire_lab04 == 'true'
@@ -182,10 +195,22 @@ runs:
     - name: Terraform init
       shell: bash
       working-directory: ${{ steps.root.outputs.directory }}
+      env:
+        BASE: ${{ inputs.signer }}
+        LOGIN: ${{ steps.cert.outputs.login }}
+        STATE_NAME: ${{ inputs.state_name }}
       run: |
         set -euo pipefail
 
-        terraform init -no-color
+        STATE_ADDRESS="$BASE/tfstate/$LOGIN/$STATE_NAME"
+
+        terraform init -no-color \
+          -backend-config="address=$STATE_ADDRESS" \
+          -backend-config="lock_address=$STATE_ADDRESS/lock" \
+          -backend-config="unlock_address=$STATE_ADDRESS/lock" \
+          -backend-config="lock_method=POST" \
+          -backend-config="unlock_method=DELETE"
+
         terraform validate -no-color
 
     - name: Terraform plan
@@ -197,14 +222,15 @@ runs:
         terraform plan -no-color -out=tfplan
 
     - name: Terraform apply
+      if: inputs.mode == 'apply'
       shell: bash
       working-directory: ${{ steps.root.outputs.directory }}
       run: |
         set -euo pipefail
-
         terraform apply -no-color -auto-approve tfplan
 
     - name: Check deployment
+      if: inputs.mode == 'apply'
       id: probe
       shell: bash
       env:
