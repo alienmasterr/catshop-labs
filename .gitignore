@@ -7,3 +7,9 @@ data/
 .DS_Store
 .terraform.lock.hcl
 .terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
