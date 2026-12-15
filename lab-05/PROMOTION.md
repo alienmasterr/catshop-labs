@@ -25,3 +25,8 @@ Production uses the same application image digest as integration, but has separa
 ## Terraform state
 
 The edge, integration, and production roots use three independent remote HTTP states. Each state is locked during Terraform operations.
+
+## Promoted image
+
+The same image digest is deployed to integration and production:
+`ghcr.io/alienmasterr/catshop-lab5@sha256:7e3178fd90bf14e60824daaf162cae4150d38f32f010232923d20b9fe5b39060`
