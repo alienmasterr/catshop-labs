@@ -137,7 +137,7 @@ jobs:
           mode: apply
           backend_address: ${{ steps.state.outputs.address }}
           backend_lock_address: ${{ steps.state.outputs.lock_address }}
-          retire_lab04: ${{ inputs.retire_lab04 || false }}
+          retire_lab04: "true"
 
   deploy-integration:
     name: Deploy integration
