@@ -1,49 +1,84 @@
-name: "lab 5 · deploy one environment"
-description: >-
-  Deploys ONE environment of the lab-5 stack from an image digest. Nothing is
-  built and nothing is pulled by tag here: the digest comes from the resolve job.
+
+name: "lab 5 · deploy environment"
+description: "Deploys one of the three independent Lab 5 Terraform roots."
 
 inputs:
-  env_name:     { description: "dev, qa or prod", required: true }
-  image:        { description: "image reference by digest", required: true }
-  app_env:      { description: "this environment's APP_ENV (a GitHub variable)", required: true }
-  db_name:      { description: "this environment's DB_NAME (a GitHub variable)", required: true }
-  app_secret:   { description: "this environment's APP_SECRET (a GitHub secret)", required: true }
-  retire_lab04: { description: "remove the lab-4 stack first (frees the published port)", default: "false" }
-  signer:       { description: "course signer", default: "https://grizik.tech" }
+  env_name:
+    description: "edge, integration or prod"
+    required: true
+
+  image:
+    description: "Application image reference pinned by digest"
+    required: false
+    default: ""
+
+  db_password:
+    description: "Environment DB_PASSWORD"
+    required: false
+    default: ""
+
+  app_secret:
+    description: "Environment APP_SECRET"
+    required: false
+    default: ""
+
+  cat_greeting:
+    description: "Environment CAT_GREETING"
+    required: false
+    default: ""
+
+  docker_host:
+    description: "Docker daemon address"
+    required: true
+
+  retire_lab04:
+    description: "Remove the old Lab 4 stack before deployment"
+    default: "false"
+
+  signer:
+    description: "Course signer"
+    default: "https://grizik.tech"
 
 outputs:
   url:
-    description: "where this environment answers"
+    description: "Deployment URL"
     value: ${{ steps.probe.outputs.url }}
-  config_hash:
-    description: "config_hash from /ready"
-    value: ${{ steps.probe.outputs.config_hash }}
 
 runs:
   using: composite
   steps:
-    - uses: hashicorp/setup-terraform@v3
+    - name: Set up Terraform
+      uses: hashicorp/setup-terraform@v3
       with:
         terraform_version: "1.9.8"
         terraform_wrapper: false
 
-    - id: cert
+    - name: Get deployment certificate
+      id: cert
       uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
       with:
         signer: ${{ inputs.signer }}
 
-    - id: state
+    - name: Configure Terraform HTTP backend authentication
       shell: bash
       env:
         BASE: ${{ inputs.signer }}
         LOGIN: ${{ steps.cert.outputs.login }}
       run: |
         set -euo pipefail
-        tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=catshop-tfstate" | jq -r .value)
-        [ -n "$tok" ] && [ "$tok" != null ] || { echo "::error::no OIDC token (id-token: write?)"; exit 1; }
+
+        tok=$(curl -sS \
+          -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=catshop-tfstate" \
+          | jq -r .value)
+
+        [ -n "$tok" ] && [ "$tok" != null ] || {
+          echo "::error::Could not obtain OIDC token"
+          exit 1
+        }
+
         echo "::add-mask::$tok"
+
         {
           echo "TF_HTTP_USERNAME=oidc"
           echo "TF_HTTP_PASSWORD=$tok"
@@ -52,84 +87,161 @@ runs:
           echo "TF_CLI_ARGS_plan=-parallelism=4"
           echo "TF_CLI_ARGS_apply=-parallelism=4"
         } >> "$GITHUB_ENV"
-        echo "state: $BASE/tfstate/$LOGIN/lab-05" >> "$GITHUB_STEP_SUMMARY"
 
-    - name: retire the lab 4 stack (one-time, frees the published port)
+        echo "State identity: $BASE/tfstate/$LOGIN"
+
+    - name: Retire Lab 4 stack
       if: inputs.retire_lab04 == 'true'
       shell: bash
       run: |
-        set -uo pipefail
+        set -euo pipefail
+
         ids=$(docker ps -aq --filter "name=^lab04-" || true)
-        if [ -n "$ids" ]; then docker rm -f $ids; fi
+
+        if [ -n "$ids" ]; then
+          docker rm -f $ids
+        fi
+
         docker network rm lab04 2>/dev/null || true
         docker volume rm lab04-pgdata 2>/dev/null || true
-        echo "lab 4 containers removed (if there were any)"
 
-    - name: describe this environment to Terraform
+        echo "Lab 4 resources removed"
+
+    - name: Select Terraform root
+      id: root
       shell: bash
       env:
         ENV_NAME: ${{ inputs.env_name }}
-        APP_ENV: ${{ inputs.app_env }}
-        DB_NAME: ${{ inputs.db_name }}
-        APP_SECRET: ${{ inputs.app_secret }}
-        IMAGE: ${{ inputs.image }}
       run: |
         set -euo pipefail
-        settings=$(jq -nc --arg k "$ENV_NAME" --arg a "$APP_ENV" --arg d "$DB_NAME" --arg s "$APP_SECRET" \
-          '{($k): {app_env: $a, db_name: $d, app_secret: $s}}')
+
+        case "$ENV_NAME" in
+          edge)
+            echo "directory=lab-05/edge" >> "$GITHUB_OUTPUT"
+            ;;
+          integration)
+            echo "directory=lab-05/envs/integration" >> "$GITHUB_OUTPUT"
+            ;;
+          prod)
+            echo "directory=lab-05/envs/prod" >> "$GITHUB_OUTPUT"
+            ;;
+          *)
+            echo "::error::Unknown environment: $ENV_NAME"
+            exit 1
+            ;;
+        esac
+
+    - name: Configure Terraform variables
+      shell: bash
+      env:
+        ENV_NAME: ${{ inputs.env_name }}
+        IMAGE: ${{ inputs.image }}
+        DB_PASSWORD: ${{ inputs.db_password }}
+        APP_SECRET: ${{ inputs.app_secret }}
+        CAT_GREETING: ${{ inputs.cat_greeting }}
+        DOCKER_HOST: ${{ inputs.docker_host }}
+        GIT_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+
         {
-          echo "TF_VAR_env_settings=$settings"
-          echo "TF_VAR_image=$IMAGE"
+          echo "TF_VAR_docker_host=$DOCKER_HOST"
         } >> "$GITHUB_ENV"
 
-    - name: terraform init
-      shell: bash
-      working-directory: lab-05/terraform
-      run: terraform init -no-color && terraform validate -no-color
+        if [ "$ENV_NAME" != "edge" ]; then
+          [ -n "$IMAGE" ] || {
+            echo "::error::Application image digest is required"
+            exit 1
+          }
 
-    - name: terraform plan
-      shell: bash
-      working-directory: lab-05/terraform
-      env:
-        ENV_NAME: ${{ inputs.env_name }}
-      run: |
-        terraform plan -no-color -out tfplan \
-          -target=docker_container.db \
-          -target=docker_container.proxy \
-          -target="docker_container.app[\"$ENV_NAME\"]"
+          [ -n "$DB_PASSWORD" ] || {
+            echo "::error::DB_PASSWORD is required"
+            exit 1
+          }
 
-    - name: terraform apply
-      shell: bash
-      working-directory: lab-05/terraform
-      run: terraform apply -no-color -auto-approve tfplan
+          [ -n "$APP_SECRET" ] || {
+            echo "::error::APP_SECRET is required"
+            exit 1
+          }
 
-    - id: probe
-      name: check this environment answers, and read its config hash
+          [ -n "$CAT_GREETING" ] || {
+            echo "::error::CAT_GREETING is required"
+            exit 1
+          }
+
+          {
+            echo "TF_VAR_image=$IMAGE"
+            echo "TF_VAR_git_sha=$GIT_SHA"
+            echo "TF_VAR_image_digest=${IMAGE##*@}"
+            echo "TF_VAR_db_password=$DB_PASSWORD"
+            echo "TF_VAR_app_secret=$APP_SECRET"
+            echo "TF_VAR_cat_greeting=$CAT_GREETING"
+          } >> "$GITHUB_ENV"
+        fi
+
+    - name: Terraform init
       shell: bash
-      env:
-        ENV_NAME: ${{ inputs.env_name }}
-        IMAGE: ${{ inputs.image }}
+      working-directory: ${{ steps.root.outputs.directory }}
       run: |
         set -euo pipefail
-        base="${TF_VAR_public_url%/}/${ENV_NAME}"
-        : > /tmp/ready.json
+
+        terraform init -no-color
+        terraform validate -no-color
+
+    - name: Terraform plan
+      shell: bash
+      working-directory: ${{ steps.root.outputs.directory }}
+      run: |
+        set -euo pipefail
+
+        terraform plan -no-color -out=tfplan
+
+    - name: Terraform apply
+      shell: bash
+      working-directory: ${{ steps.root.outputs.directory }}
+      run: |
+        set -euo pipefail
+
+        terraform apply -no-color -auto-approve tfplan
+
+    - name: Check deployment
+      id: probe
+      shell: bash
+      env:
+        ENV_NAME: ${{ inputs.env_name }}
+        SIGNER: ${{ inputs.signer }}
+      run: |
+        set -euo pipefail
+
+        if [ "$ENV_NAME" = "edge" ]; then
+          base="http://127.0.0.1:8080"
+          endpoint="$base/health"
+        else
+          base="${TF_VAR_public_url%/}/${ENV_NAME}"
+          endpoint="$base/ready"
+        fi
+
         code=000
+
         for _ in $(seq 1 30); do
-          code=$(curl -sS -o /tmp/ready.json -w '%{http_code}' "$base/ready" || true)
-          [ "$code" = 200 ] && break
+          code=$(curl -sS -o /tmp/probe.json \
+            -w '%{http_code}' "$endpoint" || true)
+
+          [ "$code" = "200" ] && break
           sleep 2
         done
-        cat /tmp/ready.json; echo
-        if [ "$code" != 200 ]; then
-          echo "::error title=${ENV_NAME} did not answer::$base/ready returned $code after 60 seconds"
+
+        cat /tmp/probe.json || true
+
+        if [ "$code" != "200" ]; then
+          echo "::error::$endpoint returned HTTP $code"
           exit 1
         fi
-        hash=$(jq -r .config_hash /tmp/ready.json)
+
         echo "url=$base/" >> "$GITHUB_OUTPUT"
-        echo "config_hash=$hash" >> "$GITHUB_OUTPUT"
+
         {
-          echo "### $ENV_NAME"
-          echo "- url: $base/"
-          echo "- image: \`$IMAGE\`"
-          echo "- config_hash: \`$hash\`"
+          echo "### $ENV_NAME deployment"
+          echo "- URL: $base/"
+          echo "- Status: successful"
         } >> "$GITHUB_STEP_SUMMARY"
