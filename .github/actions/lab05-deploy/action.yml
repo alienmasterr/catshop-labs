@@ -48,6 +48,10 @@ inputs:
     description: "Independent remote Terraform state name"
     required: true
 
+  login:
+    description: "Login returned by catshop-cert"
+    required: true
+
 outputs:
   url:
     description: "Deployment URL"
@@ -61,18 +65,13 @@ runs:
       with:
         terraform_version: "1.9.8"
         terraform_wrapper: false
-
-    - name: Get deployment certificate
-      id: cert
-      uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
-      with:
-        signer: ${{ inputs.signer }}
+        login: ${{ steps.cert.outputs.login }}
 
     - name: Configure Terraform HTTP backend authentication
       shell: bash
       env:
         BASE: ${{ inputs.signer }}
-        LOGIN: ${{ steps.cert.outputs.login }}
+        LOGIN: ${{ inputs.login }}
         STATE_NAME: ${{ inputs.state_name }}
       run: |
         set -euo pipefail
