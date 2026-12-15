@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: integration
-      url: ${{ steps.deploy.outputs.url }}
+      url: https://grizik.tech/${{ github.actor }}/integration/
 
     steps:
       - name: Checkout
