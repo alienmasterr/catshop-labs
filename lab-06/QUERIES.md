@@ -17,8 +17,8 @@ sum by (env) (rate(app_errors_total{student="alienmasterr"}[5m]))
   / sum by (env) (rate(app_requests_total{student="alienmasterr"}[5m]))
 ```
 
-**Observed answer (`https://grizik.tech/obs/vmui/`):**
-_Pending live deployment to `main` (wait ~75s after deploy for the 30s scrape interval + 30s `-search.latencyOffset`)._
+**Observed answer (`https://grizik.tech/obs/api/v1/query`):**
+- `integration`: `0` req/s (right after the first intentional `500` on `/cats?page=bad`, the new series appeared with 1 sample so `rate()` was `0` until the next scrape; `prod` had no 5xx series / `0` errors).
 
 ---
 
@@ -33,8 +33,9 @@ histogram_quantile(
 )
 ```
 
-**Observed answer (`https://grizik.tech/obs/vmui/`):**
-after deployment to main
+**Observed answer (`https://grizik.tech/obs/api/v1/query`):**
+- `integration`: `0.02275` s (~22.8 ms; peaked at `0.075` s / 75 ms under DB-backed `/visits` traffic)
+- `prod`: `0.0023875` s (~2.39 ms)
 
 ---
 
@@ -46,7 +47,8 @@ after deployment to main
 sum by (env, route) (rate(app_requests_total{student="alienmasterr"}[5m]))
 ```
 
-`integration` sees traffic from smoke checks, manual test requests, and occasional intentional error/404 probes across routes (`/cats`, `/visits`, `/whoami`, `unmatched`), whereas `prod` primarily serves periodic scrapes (`/metrics`) and post-promotion readiness/health checks (`/ready`, `/whoami`).
+**Observed answer (`https://grizik.tech/obs/api/v1/query`):**
+- `integration`: `/cats` = `0.00417` req/s, `/visits` = `0.00417` req/s, `/metrics` = `0.06667` req/s, `/health` = `0`, `/ready` = `0`, `/whoami` = `0`
+- `prod`: `/metrics` = `0.06667` req/s, `/health` = `0`, `/ready` = `0`, `/whoami` = `0` (no `/cats` or `/visits` traffic)
 
-**Observed answer (`https://grizik.tech/obs/vmui/`):**
-after deployment to main h
+`integration` carries application traffic to `/cats` and `/visits` (plus the intentional `/cats?page=bad` 500 check), whereas `prod` only reflects periodic platform scrapes (`0.06667` req/s = 2 copies × 1 scrape / 30s) and initial deployment checks.
