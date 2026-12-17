@@ -119,6 +119,9 @@ for _logger_name in ("werkzeug", "flask.app"):
     _logger.handlers = [_JsonLogHandler()]
     _logger.propagate = False
 
+app.logger.handlers = [_JsonLogHandler()]
+app.logger.propagate = False
+
 
 ALLOWED_METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 
