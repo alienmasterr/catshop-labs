@@ -49,4 +49,4 @@ sum by (env, route) (rate(app_requests_total{student="alienmasterr"}[5m]))
 `integration` sees traffic from smoke checks, manual test requests, and occasional intentional error/404 probes across routes (`/cats`, `/visits`, `/whoami`, `unmatched`), whereas `prod` primarily serves periodic scrapes (`/metrics`) and post-promotion readiness/health checks (`/ready`, `/whoami`).
 
 **Observed answer (`https://grizik.tech/obs/vmui/`):**
-after deployment to main
+after deployment to main h
