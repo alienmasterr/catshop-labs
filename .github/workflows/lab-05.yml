@@ -108,7 +108,7 @@ jobs:
 
   deploy-edge:
     name: Deploy edge
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: build
     runs-on: ubuntu-24.04
 
@@ -141,7 +141,7 @@ jobs:
 
   deploy-integration:
     name: Deploy integration
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [build, deploy-edge]
     runs-on: ubuntu-24.04
     environment:
