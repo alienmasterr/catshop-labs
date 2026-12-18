@@ -9,6 +9,7 @@ services:
     networks:
       - app-net
       - db-net
+      - ingress
     depends_on:
       db:
         condition: service_healthy
@@ -44,6 +45,8 @@ volumes:
   pgdata:
 
 networks:
+  ingress:
+    driver: bridge
   app-net:
     internal: true
   db-net:
