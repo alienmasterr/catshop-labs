@@ -9,8 +9,30 @@ server {
         return 200 "ok\n";
     }
 
+    location ^~ /metrics {
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+        return 404;
+    }
+
     location = /integration {
         return 301 /integration/;
+    }
+
+    location ^~ /integration/metrics {
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+
+        set $backend "${integration_proxy}:80";
+        rewrite ^/integration/(.*)$ /$1 break;
+
+        proxy_pass http://$backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Request-ID $http_x_request_id;
     }
 
     location ^~ /integration/ {
@@ -22,11 +44,26 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-Request-ID $http_x_request_id;
     }
 
     location = /prod {
         return 301 /prod/;
+    }
+
+    location ^~ /prod/metrics {
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+
+        set $backend "${prod_proxy}:80";
+        rewrite ^/prod/(.*)$ /$1 break;
+
+        proxy_pass http://$backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Request-ID $http_x_request_id;
     }
 
     location ^~ /prod/ {
@@ -38,6 +75,6 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-Request-ID $http_x_request_id;
     }
 }
