@@ -51,4 +51,5 @@ sum by (env, route) (rate(app_requests_total{student="alienmasterr"}[5m]))
 - `integration`: `/cats` = `0.00417` req/s, `/visits` = `0.00417` req/s, `/metrics` = `0.06667` req/s, `/health` = `0`, `/ready` = `0`, `/whoami` = `0`
 - `prod`: `/metrics` = `0.06667` req/s, `/health` = `0`, `/ready` = `0`, `/whoami` = `0` (no `/cats` or `/visits` traffic)
 
+
 `integration` carries application traffic to `/cats` and `/visits` (plus the intentional `/cats?page=bad` 500 check), whereas `prod` only reflects periodic platform scrapes (`0.06667` req/s = 2 copies × 1 scrape / 30s) and initial deployment checks.
